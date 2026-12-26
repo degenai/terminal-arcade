@@ -444,9 +444,9 @@ fn main() {
                 (key::TWO, Screen::Title) => (screen, fight) = (Screen::Match { two: true, paused: false }, Fight::new()),
                 (key::TAB, Screen::Match { two, paused }) => screen = Screen::Match { two, paused: !paused },
                 (key::F11, _) => window.set_fullscreen(!window.is_fullscreen()),
-                // Bigger pixels, or finer ones.
-                (key::MINUS, _) => scale = (scale + 1).min(12),
-                (key::EQUAL, _) => scale = scale.saturating_sub(1).max(1),
+                // Finer pixels, as shrinking the text did in a terminal, or bigger ones.
+                (key::MINUS, _) => scale = scale.saturating_sub(1).max(1),
+                (key::EQUAL, _) => scale = (scale + 1).min(12),
                 _ => {}
             }
         }
