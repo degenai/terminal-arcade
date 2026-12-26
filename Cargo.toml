@@ -1,0 +1,6 @@
+[workspace]
+resolver = "3"
+members = ["arcade", "games/*"]
+
+[profile.release]
+opt-level = 3
