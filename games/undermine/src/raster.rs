@@ -4,7 +4,6 @@
 //! a "▀"), each with its own color. Triangles are filled with one flat color, and a depth
 //! buffer keeps whatever is nearest at each pixel, so near things hide far things.
 
-use std::fmt::Write;
 
 pub type Rgb = [u8; 3];
 
@@ -25,51 +24,44 @@ pub struct Fog {
 const FOG_STEPS: usize = 12;
 
 /// What one character cell shows.
-#[derive(Clone, Copy, PartialEq)]
-struct Cell {
-    glyph: char,
-    ink: Rgb,
-    paper: Rgb,
-}
-
 pub struct Frame {
-    pub columns: usize,
-    pub rows: usize,
-    /// In pixels: `columns` wide and twice `rows` high.
+    /// In pixels.
     pub width: usize,
     pub height: usize,
     color: Vec<Rgb>,
     /// One over the distance, so bigger is nearer and 0 is empty.
     depth: Vec<f32>,
-    text: Vec<Option<(char, Rgb)>>,
-    /// What the terminal is showing, to send only what changed.
-    shown: Vec<Option<Cell>>,
+}
+
+/// The letters of the game: three dots wide and five high, a row of three bits at a time
+/// from the top. Anything not listed is a blank.
+fn letter(glyph: char) -> u16 {
+    let rows: [u8; 5] = match glyph.to_ascii_uppercase() {
+        'A' => [2, 5, 7, 5, 5], 'B' => [6, 5, 6, 5, 6], 'C' => [3, 4, 4, 4, 3], 'D' => [6, 5, 5, 5, 6],
+        'E' => [7, 4, 6, 4, 7], 'F' => [7, 4, 6, 4, 4], 'G' => [3, 4, 5, 5, 3], 'H' => [5, 5, 7, 5, 5],
+        'I' => [7, 2, 2, 2, 7], 'J' => [1, 1, 1, 5, 2], 'K' => [5, 5, 6, 5, 5], 'L' => [4, 4, 4, 4, 7],
+        'M' => [5, 7, 7, 5, 5], 'N' => [6, 5, 5, 5, 5], 'O' => [2, 5, 5, 5, 2], 'P' => [6, 5, 6, 4, 4],
+        'Q' => [2, 5, 5, 7, 3], 'R' => [6, 5, 6, 5, 5], 'S' => [3, 4, 2, 1, 6], 'T' => [7, 2, 2, 2, 2],
+        'U' => [5, 5, 5, 5, 7], 'V' => [5, 5, 5, 5, 2], 'W' => [5, 5, 7, 7, 5], 'X' => [5, 5, 2, 5, 5],
+        'Y' => [5, 5, 2, 2, 2], 'Z' => [7, 1, 2, 4, 7],
+        '0' => [7, 5, 5, 5, 7], '1' => [2, 6, 2, 2, 7], '2' => [6, 1, 2, 4, 7], '3' => [6, 1, 2, 1, 6],
+        '4' => [5, 5, 7, 1, 1], '5' => [7, 4, 6, 1, 6], '6' => [3, 4, 7, 5, 7], '7' => [7, 1, 2, 2, 2],
+        '8' => [7, 5, 7, 5, 7], '9' => [7, 5, 7, 1, 6],
+        '+' => [0, 2, 7, 2, 0], '-' => [0, 0, 7, 0, 0], '/' => [1, 1, 2, 4, 4], '.' => [0, 0, 0, 0, 2], ',' => [0, 0, 0, 2, 4],
+        ':' => [0, 2, 0, 2, 0], '=' => [0, 7, 0, 7, 0], '<' => [1, 2, 4, 2, 1], '>' => [4, 2, 1, 2, 4],
+        _ => [0; 5],
+    };
+    rows.iter().fold(0, |bits, row| bits << 3 | *row as u16)
 }
 
 impl Frame {
-    pub fn new(columns: usize, rows: usize) -> Frame {
-        let (width, height) = (columns, rows * 2);
-        Frame {
-            columns,
-            rows,
-            width,
-            height,
-            color: vec![[0; 3]; width * height],
-            depth: vec![0.0; width * height],
-            text: vec![None; columns * rows],
-            shown: vec![None; columns * rows],
-        }
+    pub fn new(width: usize, height: usize) -> Frame {
+        Frame { width, height, color: vec![[0; 3]; width * height], depth: vec![0.0; width * height] }
     }
 
     pub fn clear(&mut self, sky: Rgb) {
         self.color.fill(sky);
         self.depth.fill(0.0);
-        self.text.fill(None);
-    }
-
-    /// Makes the next `emit` send every cell.
-    pub fn forget(&mut self) {
-        self.shown.fill(None);
     }
 
     /// Fills a triangle. Each corner is (x, y, 1 / distance) in pixels.
@@ -105,64 +97,71 @@ impl Frame {
         }
     }
 
-    pub fn print(&mut self, column: usize, row: usize, text: &str, ink: Rgb) {
-        if row >= self.rows {
-            return;
+    /// How wide a line of text is, in pixels, with dots `size` pixels big.
+    pub fn text_width(text: &str, size: usize) -> usize {
+        text.chars().count() * 4 * size + size
+    }
+
+    /// Writes text with its top left corner at (x, y), on a darkened patch of the picture
+    /// so that it reads on any ground.
+    pub fn write(&mut self, x: usize, y: usize, text: &str, ink: Rgb, size: usize) {
+        let (wide, high) = (Frame::text_width(text, size), 7 * size);
+        for py in y..(y + high).min(self.height) {
+            for px in x..(x + wide).min(self.width) {
+                let at = py * self.width + px;
+                self.color[at] = mix(self.color[at], [0; 3], 0.45);
+            }
         }
         for (i, glyph) in text.chars().enumerate() {
-            if column + i < self.columns {
-                self.text[row * self.columns + column + i] = Some((glyph, ink));
+            let bits = letter(glyph);
+            for dot in 0..15 {
+                if bits >> (14 - dot) & 1 == 1 {
+                    self.fill(x + size + i * 4 * size + dot % 3 * size, y + size + dot / 3 * size, size, size, ink);
+                }
             }
         }
     }
 
-    pub fn print_centered(&mut self, row: usize, text: &str, ink: Rgb) {
-        self.print(self.columns.saturating_sub(text.chars().count()) / 2, row, text, ink);
+    pub fn write_centered(&mut self, y: usize, text: &str, ink: Rgb, size: usize) {
+        self.write(self.width.saturating_sub(Frame::text_width(text, size)) / 2, y, text, ink, size);
     }
 
-    fn cell(&self, column: usize, row: usize) -> Cell {
-        let top = self.color[row * 2 * self.width + column];
-        let bottom = self.color[(row * 2 + 1) * self.width + column];
-        match self.text[row * self.columns + column] {
-            // Text sits on a darkened patch of the picture, so it reads on any ground.
-            Some((glyph, ink)) => Cell { glyph, ink, paper: mix(top, [0; 3], 0.45) },
-            None if top == bottom => Cell { glyph: ' ', ink: top, paper: top },
-            None => Cell { glyph: '▀', ink: top, paper: bottom },
-        }
-    }
-
-    /// Writes the escape codes that bring the terminal up to date. Only changed cells are sent.
-    pub fn emit(&mut self, out: &mut String) {
-        out.clear();
-        let (mut ink, mut paper) = (None, None);
-        for row in 0..self.rows {
-            let mut cursor_here = false;
-            for column in 0..self.columns {
-                let cell = self.cell(column, row);
-                let at = row * self.columns + column;
-                if self.shown[at] == Some(cell) {
-                    cursor_here = false;
-                    continue;
-                }
-                self.shown[at] = Some(cell);
-                if !cursor_here {
-                    let _ = write!(out, "\x1b[{};{}H", row + 1, column + 1);
-                    cursor_here = true;
-                }
-                if paper != Some(cell.paper) {
-                    paper = Some(cell.paper);
-                    let _ = write!(out, "\x1b[48;2;{};{};{}m", cell.paper[0], cell.paper[1], cell.paper[2]);
-                }
-                if cell.glyph != ' ' && ink != Some(cell.ink) {
-                    ink = Some(cell.ink);
-                    let _ = write!(out, "\x1b[38;2;{};{};{}m", cell.ink[0], cell.ink[1], cell.ink[2]);
-                }
-                out.push(cell.glyph);
+    /// Fills a rectangle, as much of it as is in the picture.
+    pub fn fill(&mut self, x: usize, y: usize, wide: usize, high: usize, color: Rgb) {
+        for py in y..(y + high).min(self.height) {
+            for px in x..(x + wide).min(self.width) {
+                self.color[py * self.width + px] = color;
             }
         }
     }
 
-    /// The picture as a PPM image file, for looking at a frame outside a terminal.
+    /// Copies the picture onto a window's canvas of `width` by `height` pixels, each pixel
+    /// of ours `scale` pixels big there.
+    pub fn blit(&self, canvas: &mut [u32], width: usize, height: usize, scale: usize) {
+        let mut line = vec![0u32; width];
+        for (row, ours) in self.color.chunks_exact(self.width).enumerate() {
+            let top = row * scale;
+            if top >= height {
+                break;
+            }
+            for (x, pixel) in line.iter_mut().enumerate() {
+                let [r, g, b] = ours[(x / scale).min(self.width - 1)];
+                *pixel = (r as u32) << 16 | (g as u32) << 8 | b as u32;
+            }
+            for y in top..(top + scale).min(height) {
+                canvas[y * width..(y + 1) * width].copy_from_slice(&line);
+            }
+        }
+    }
+
+    /// Mixes some of a color into the whole picture.
+    pub fn tint(&mut self, color: Rgb, amount: f32) {
+        for pixel in &mut self.color {
+            *pixel = mix(*pixel, color, amount);
+        }
+    }
+
+    /// The picture as a PPM image file, for looking at a frame without a window.
     pub fn ppm(&self) -> Vec<u8> {
         let mut bytes = format!("P6 {} {} 255\n", self.width, self.height).into_bytes();
         bytes.extend(self.color.iter().flatten());
@@ -239,21 +238,37 @@ pub struct View {
     pub fog: Fog,
 }
 
+/// Where a point seen by the eye (x right, y up, z ahead) lands: (x, y, 1 / distance) in pixels.
+fn on_screen(frame: &Frame, [x, y, z]: Vec3) -> Vec3 {
+    let focal = frame.width as f32 * 0.85;
+    [frame.width as f32 / 2.0 + x / z * focal, frame.height as f32 / 2.0 - y / z * focal, 1.0 / z]
+}
+
 impl View {
+    /// The pixel where a point of the world is seen, or nothing if it is behind the eye.
+    /// It may lie outside the picture.
+    pub fn project(&self, frame: &Frame, point: Vec3) -> Option<[f32; 2]> {
+        let seen = self.turn.undo(sub(point, self.eye));
+        (seen[2] >= NEAR).then(|| on_screen(frame, seen)).map(|[x, y, _]| [x, y])
+    }
+
     /// Draws one flat triangle of the world, lit by the sun.
     pub fn triangle(&self, frame: &mut Frame, corners: [Vec3; 3], color: Rgb) {
-        let [a, b, c] = corners.map(|p| self.turn.undo(sub(p, self.eye)));
-        if a[2] < NEAR && b[2] < NEAR && c[2] < NEAR {
-            return;
-        }
         // A face is lit on the side that faces the eye.
         let mut normal = unit(cross(sub(corners[1], corners[0]), sub(corners[2], corners[0])));
         if dot(normal, sub(self.eye, corners[0])) < 0.0 {
             normal = [-normal[0], -normal[1], -normal[2]];
         }
         let lit = 0.38 + 0.62 * dot(normal, self.sun).max(0.0);
-        let color = color.map(|v| (v as f32 * lit) as u8);
+        self.glow(frame, corners, color.map(|v| (v as f32 * lit) as u8));
+    }
 
+    /// Draws one flat triangle of the world in its own color, whatever the light.
+    pub fn glow(&self, frame: &mut Frame, corners: [Vec3; 3], color: Rgb) {
+        let [a, b, c] = corners.map(|p| self.turn.undo(sub(p, self.eye)));
+        if a[2] < NEAR && b[2] < NEAR && c[2] < NEAR {
+            return;
+        }
         // Cut away the part behind the eye, which leaves three or four corners.
         let mut kept: [Vec3; 4] = [[0.0; 3]; 4];
         let mut count = 0;
@@ -270,11 +285,9 @@ impl View {
                 count += 1;
             }
         }
-        let focal = frame.width as f32 * 0.85;
-        let (cx, cy) = (frame.width as f32 / 2.0, frame.height as f32 / 2.0);
-        let screen = |[x, y, z]: Vec3| [cx + x / z * focal, cy - y / z * focal, 1.0 / z];
         for i in 1..count.saturating_sub(1) {
-            frame.triangle([screen(kept[0]), screen(kept[i]), screen(kept[i + 1])], color, &self.fog);
+            let corners = [kept[0], kept[i], kept[i + 1]].map(|p| on_screen(frame, p));
+            frame.triangle(corners, color, &self.fog);
         }
     }
 
@@ -297,7 +310,7 @@ mod tests {
         let far = [[0.0, 0.0, 0.1], [20.0, 0.0, 0.1], [0.0, 20.0, 0.1]];
         let near = [[0.0, 0.0, 0.5], [20.0, 0.0, 0.5], [0.0, 20.0, 0.5]];
         for order in [[far, near], [near, far]] {
-            let mut frame = Frame::new(10, 5);
+            let mut frame = Frame::new(10, 10);
             for (i, t) in order.iter().enumerate() {
                 let color = if *t == near { [255, 0, 0] } else { [0, 0, 255] };
                 let _ = i;
@@ -309,7 +322,7 @@ mod tests {
 
     #[test]
     fn both_windings_fill_and_the_outside_stays_empty() {
-        let mut frame = Frame::new(10, 5);
+        let mut frame = Frame::new(10, 10);
         frame.triangle([[1.0, 1.0, 1.0], [8.0, 1.0, 1.0], [1.0, 8.0, 1.0]], [9; 3], &CLEAR);
         frame.triangle([[9.0, 9.0, 1.0], [2.0, 9.0, 1.0], [9.0, 2.0, 1.0]], [7; 3], &CLEAR);
         assert_eq!(frame.color[2 * 10 + 2], [9; 3]);
@@ -320,7 +333,7 @@ mod tests {
     #[test]
     fn distance_fades_to_the_fog() {
         let fog = Fog { color: [100; 3], start: 10.0, end: 20.0 };
-        let mut frame = Frame::new(10, 5);
+        let mut frame = Frame::new(10, 10);
         frame.triangle([[0.0, 0.0, 1.0 / 30.0], [20.0, 0.0, 1.0 / 30.0], [0.0, 20.0, 1.0 / 30.0]], [0; 3], &fog);
         assert_eq!(frame.color[0], [100; 3]);
     }
@@ -338,25 +351,58 @@ mod tests {
     }
 
     #[test]
-    fn only_changed_cells_are_sent() {
-        let mut frame = Frame::new(10, 5);
-        let mut out = String::new();
+    fn text_is_written_in_ink_on_a_darkened_patch() {
+        let mut frame = Frame::new(40, 20);
+        frame.clear([200, 200, 200]);
+        frame.write(2, 3, "I.", [255, 0, 0], 2);
+        // The top bar of the I, one dot in from the patch's corner; the patch; and beyond it.
+        assert_eq!(frame.color[5 * 40 + 4], [255, 0, 0]);
+        assert_eq!(frame.color[3 * 40 + 2], [110, 110, 110]);
+        assert_eq!(frame.color[3 * 40 + 2 + Frame::text_width("I.", 2)], [200, 200, 200]);
+        assert_eq!(frame.color.iter().filter(|c| **c == [255, 0, 0]).count(), (9 + 1) * 4);
+        // Writing off the edge is cut, not a panic.
+        frame.write(36, 18, "WWW", [255, 0, 0], 3);
+    }
+
+    #[test]
+    fn the_picture_is_copied_to_a_canvas_at_any_scale() {
+        let mut frame = Frame::new(3, 2);
         frame.clear([1, 2, 3]);
-        frame.emit(&mut out);
-        assert_eq!(out.matches(' ').count(), 50);
-        frame.clear([1, 2, 3]);
-        frame.emit(&mut out);
-        assert!(out.is_empty());
-        frame.clear([1, 2, 3]);
-        frame.print(2, 1, "hi", [9; 3]);
-        frame.emit(&mut out);
-        assert!(out.contains("\x1b[2;3H") && out.contains('h') && out.matches("\x1b[").count() == 3);
+        frame.fill(2, 1, 1, 1, [255, 128, 0]);
+        // A canvas a little bigger than twice the picture: the edge repeats the last pixel.
+        let mut canvas = vec![0u32; 7 * 4];
+        frame.blit(&mut canvas, 7, 4, 2);
+        assert_eq!(canvas[0], 0x010203);
+        assert_eq!((canvas[2 * 7 + 4], canvas[3 * 7 + 5], canvas[3 * 7 + 6]), (0xff8000, 0xff8000, 0xff8000));
+        assert_eq!(canvas[7 + 4], 0x010203);
+    }
+
+    #[test]
+    fn a_point_projects_to_the_pixel_where_it_is_drawn() {
+        let turn = Turn { yaw: 0.4, pitch: -0.2, roll: 0.3 };
+        let view = View { eye: [5.0, 6.0, 7.0], turn, sun: [0.0, 1.0, 0.0], fog: CLEAR };
+        let mut frame = Frame::new(80, 60);
+        let place = add(view.eye, turn.apply([6.0, 3.0, 20.0]));
+        let speck = [[-0.4, -0.4, 0.0], [0.4, -0.4, 0.0], [0.0, 0.5, 0.0]].map(|p| add(place, turn.apply(p)));
+        view.triangle(&mut frame, speck, [255; 3]);
+        let [x, y] = view.project(&frame, place).unwrap();
+        assert!(x > 40.0 && y < 30.0, "right of and above the middle: {x} {y}");
+        assert!(frame.depth[y as usize * frame.width + x as usize] > 0.0);
+        assert!(view.project(&frame, sub(view.eye, turn.ahead())).is_none());
+    }
+
+    #[test]
+    fn a_tint_reaches_every_pixel() {
+        let mut frame = Frame::new(4, 4);
+        frame.clear([0, 100, 200]);
+        frame.tint([100, 100, 100], 0.5);
+        assert!(frame.color.iter().all(|c| *c == [50, 100, 150]));
     }
 
     #[test]
     fn a_triangle_behind_the_eye_draws_nothing_and_a_crossing_one_is_cut() {
         let view = View { eye: [0.0; 3], turn: Turn::default(), sun: [0.0, 1.0, 0.0], fog: CLEAR };
-        let mut frame = Frame::new(20, 10);
+        let mut frame = Frame::new(20, 20);
         view.triangle(&mut frame, [[-1.0, -1.0, -5.0], [1.0, -1.0, -5.0], [0.0, 1.0, -5.0]], [255; 3]);
         assert!(frame.depth.iter().all(|d| *d == 0.0));
         view.triangle(&mut frame, [[-5.0, -1.0, -5.0], [5.0, -1.0, -5.0], [0.0, -1.0, 30.0]], [255; 3]);

@@ -99,6 +99,39 @@ pub fn thing(i: i32, j: i32) -> Option<Thing> {
     })
 }
 
+/// Half the width of a turret's base.
+pub const TURRET_HALF: f32 = 3.5;
+/// Turrets have a coarser grid of their own, at most one a plot.
+pub const TURRET_PLOT: f32 = 90.0;
+/// The most the ground may differ in height under a turret.
+const TURRET_SLOPE: f32 = 2.5;
+
+/// Where the turret of a plot stands, on the ground, if the plot has one.
+pub fn turret(i: i32, j: i32) -> Option<Vec3> {
+    if hash(i, j, 20) > 0.9 {
+        return None;
+    }
+    let x = (i as f32 + 0.1 + 0.8 * hash(i, j, 21)) * TURRET_PLOT;
+    let z = (j as f32 + 0.1 + 0.8 * hash(i, j, 22)) * TURRET_PLOT;
+    let ground = drawn_height(x, z);
+    // Dry, fairly level ground under the whole base, and not up on a peak.
+    let (mut low, mut high) = (ground, ground);
+    for (dx, dz) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+        let corner = drawn_height(x + dx * TURRET_HALF, z + dz * TURRET_HALF);
+        (low, high) = (low.min(corner), high.max(corner));
+    }
+    if low < SEA + 0.5 || high > 45.0 || high - low > TURRET_SLOPE {
+        return None;
+    }
+    // Clear of towers and pyramids, with room for the barrel to turn.
+    let (a, b) = ((x / PLOT).floor() as i32, (z / PLOT).floor() as i32);
+    let crowded = (a - 1..=a + 1).flat_map(|a| (b - 1..=b + 1).filter_map(move |b| thing(a, b))).any(|t| {
+        let room = t.half + TURRET_HALF + 4.0;
+        (t.x - x).abs() < room && (t.z - z).abs() < room
+    });
+    if crowded { None } else { Some([x, ground, z]) }
+}
+
 /// Whether a point is inside the ground or inside something standing on it.
 pub fn solid(p: Vec3) -> bool {
     if p[1] < drawn_height(p[0], p[2]) + 0.6 {
@@ -227,6 +260,32 @@ mod tests {
             assert!(solid([x + 1.0, drawn_height(x + 1.0, z + 2.0) - 1.0, z + 2.0]));
             assert!(!solid([x + 1.0, CEILING, z + 2.0]));
         }
+    }
+
+    #[test]
+    fn turrets_are_always_in_the_same_dry_level_and_open_places() {
+        let mut found = 0;
+        for i in -40..40 {
+            for j in -40..40 {
+                let place = turret(i, j);
+                assert_eq!(place, turret(i, j));
+                let Some([x, ground, z]) = place else { continue };
+                found += 1;
+                assert_eq!(((x / TURRET_PLOT).floor() as i32, (z / TURRET_PLOT).floor() as i32), (i, j));
+                // Look over the whole base, and a little up from the ground.
+                for k in 0..64 {
+                    let (px, pz) = (x + (k % 8) as f32 - 3.5, z + (k / 8) as f32 - 3.5);
+                    let here = drawn_height(px, pz);
+                    assert!(here > SEA + 0.1 && here < 47.0, "at {px} {pz}: {here}");
+                    assert!((here - ground).abs() < 4.0, "steep at {px} {pz}");
+                    assert!(!solid([px, here.max(ground) + 1.5, pz]), "inside something at {px} {pz}");
+                }
+            }
+        }
+        assert!((700..2000).contains(&found), "{found} turrets in 6400 plots");
+        // Worked out by an earlier run: a change here moves every turret in the game.
+        let first = (0..).find_map(|i| turret(i, 0)).unwrap();
+        assert!((first[0] - 567.355).abs() < 0.01 && (first[2] - 15.018).abs() < 0.01, "{first:?}");
     }
 
     #[test]

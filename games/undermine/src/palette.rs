@@ -1,5 +1,5 @@
-//! The terminal's theme colors. The game asks the terminal what its colors are and builds
-//! every shade from the answers, so it follows the theme, and a theme switch recolors it.
+//! The desktop theme's colors. Every shade in the game is built from these, so it follows
+//! the theme, and a theme switch recolors it.
 
 use crate::raster::Rgb;
 
@@ -21,7 +21,7 @@ pub const WHITE: usize = 7;
 pub const GREY: usize = 8;
 
 impl Default for Palette {
-    /// A plain dark palette, for a terminal that doesn't answer.
+    /// A plain dark palette, for a desktop whose theme can't be read.
     fn default() -> Palette {
         Palette {
             background: [26, 27, 38],
@@ -37,40 +37,36 @@ impl Default for Palette {
 }
 
 impl Palette {
-    /// What to send the terminal to ask for every color (OSC 10, 11 and 4).
-    pub fn question() -> String {
-        let mut text = String::from("\x1b]10;?\x07\x1b]11;?\x07");
-        for i in 0..16 {
-            text.push_str(&format!("\x1b]4;{i};?\x07"));
-        }
-        text
+    /// The palette of the desktop's current theme, if it can be found: Omarchy keeps the
+    /// colors of the theme in use in one small file, and rewrites it when the theme changes.
+    pub fn of_the_theme() -> Option<Palette> {
+        let home = std::env::var("HOME").ok()?;
+        let text = std::fs::read_to_string(format!("{home}/.local/state/omarchy/current/theme/colors.toml")).ok()?;
+        Palette::read(&text)
     }
 
-    /// Takes one answer, such as `4;1;rgb:f7f7/7676/8e8e` or `11;rgb:1a/1b/26`.
-    pub fn answer(&mut self, body: &[u8]) {
-        let Ok(body) = std::str::from_utf8(body) else { return };
-        let mut fields = body.split(';');
-        let slot = match fields.next() {
-            Some("10") => &mut self.foreground,
-            Some("11") => &mut self.background,
-            Some("4") => match fields.next().and_then(|n| n.parse::<usize>().ok()) {
-                Some(n) if n < 16 => &mut self.named[n],
-                _ => return,
-            },
-            _ => return,
+    /// Reads lines such as `red = "#c34043"`. A name the theme leaves out keeps its plain color,
+    /// or the nearest thing the theme does give.
+    pub fn read(text: &str) -> Option<Palette> {
+        let color = |name: &str| -> Option<Rgb> {
+            let line = text.lines().find(|line| line.split('=').next().is_some_and(|key| key.trim() == name))?;
+            let hex = line.split('#').nth(1)?.get(..6)?;
+            let part = |at: usize| u8::from_str_radix(hex.get(at..at + 2)?, 16).ok();
+            Some([part(0)?, part(2)?, part(4)?])
         };
-        let Some(color) = fields.next().and_then(|spec| spec.strip_prefix("rgb:").or(spec.strip_prefix("rgba:"))) else {
-            return;
-        };
-        // Each channel is one to four hex digits; the first two are enough.
-        let mut channels = color.split('/').map(|hex| match hex.len() {
-            1 => u8::from_str_radix(hex, 16).ok().map(|v| v * 17),
-            2..=4 => u8::from_str_radix(&hex[..2], 16).ok(),
-            _ => None,
-        });
-        if let (Some(Some(r)), Some(Some(g)), Some(Some(b))) = (channels.next(), channels.next(), channels.next()) {
-            *slot = [r, g, b];
+        let mut palette = Palette { background: color("background")?, foreground: color("foreground")?, ..Palette::default() };
+        let names = ["darker_background", "red", "green", "yellow", "blue", "magenta", "cyan", "light_foreground"];
+        for (i, name) in names.iter().enumerate() {
+            let plain = color(name);
+            if let Some(plain) = plain {
+                palette.named[i] = plain;
+            }
+            let bright = if i == 0 { color("muted") } else if i == 7 { color("bright_foreground") } else { color(&format!("bright_{name}")) };
+            if let Some(bright) = bright.or(plain) {
+                palette.named[i + 8] = bright;
+            }
         }
+        Some(palette)
     }
 }
 
@@ -79,18 +75,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn answers_set_colors() {
-        let mut palette = Palette::default();
-        palette.answer(b"4;1;rgb:ffff/8080/0000");
-        palette.answer(b"11;rgb:1a/1b/26");
-        palette.answer(b"10;rgb:f/0/a");
-        palette.answer(b"4;99;rgb:ff/ff/ff");
-        palette.answer(b"4;2;nonsense");
-        palette.answer(b"52;c;aGk=");
-        assert_eq!(palette.named[RED], [255, 128, 0]);
-        assert_eq!(palette.background, [0x1a, 0x1b, 0x26]);
-        assert_eq!(palette.foreground, [255, 0, 170]);
+    fn a_theme_file_is_read() {
+        let text = "mode = \"dark\"\nbackground = \"#1f1f28\"\nforeground = \"#dcd7ba\"\nred = \"#c34043\"\nbright_red = \"#e82424\"\nblue = \"#7e9cd8\"\nmuted = \"#54546D\"\n";
+        let palette = Palette::read(text).unwrap();
+        assert_eq!((palette.background, palette.foreground), ([0x1f, 0x1f, 0x28], [0xdc, 0xd7, 0xba]));
+        assert_eq!((palette.named[RED], palette.named[RED + 8]), ([0xc3, 0x40, 0x43], [0xe8, 0x24, 0x24]));
+        // With no bright blue given, the plain one stands in. Green is not given at all.
+        assert_eq!((palette.named[BLUE + 8], palette.named[GREY]), ([0x7e, 0x9c, 0xd8], [0x54, 0x54, 0x6d]));
         assert_eq!(palette.named[GREEN], Palette::default().named[GREEN]);
-        assert_eq!(Palette::question().matches('?').count(), 18);
+        assert!(Palette::read("background = \"#12\"").is_none());
     }
 }

@@ -1,2 +1,2 @@
 Undermine
-Fly low over a solid planet. Early build: flight only.
+Fly low over a solid planet and fight its turrets. Opens in its own window.
