@@ -2,9 +2,11 @@
 
 A collection of small arcade games for Linux. Every game is plain Rust with no dependencies
 beyond the standard library, follows your theme's colors, and starts instantly. Most run in
-a terminal; Undermine opens a window of its own.
+a terminal; Undermine and Polybash open windows of their own.
 
-![Undermine, flying low over the surface](assets/undermine.png)
+![Polybash, a kick landing](assets/polybash.png)
+
+![Undermine, a fight with a turret](assets/undermine.png)
 
 These are early prototypes. Expect rough edges.
 
@@ -13,6 +15,7 @@ These are early prototypes. Expect rough edges.
 | Game | What it is | State |
 |------|------------|-------|
 | **Undermine** | Fly a small ship low over a solid, flat-shaded, fogged planet and fight its turrets. A software rasterizer with a depth buffer, in a window opened by speaking the Wayland protocol directly. | Flight, shooting and turrets. A mine to fly into is planned. Needs a Wayland desktop. |
+| **Polybash** | A fist fight between two figures made of flat-shaded blocks, for one or two players. No blow is a canned animation: fists and feet are weights that get pushed, damage comes from how fast they are going when they land, bodies are thrown by what hits them, and a fighter who flails too much falls over. | Playable: four blows, guard, circling, knockdowns, ring outs, rounds, a computer opponent. Needs a Wayland desktop. |
 | **Wiretank** | A wireframe tank duel among cubes and pylons, drawn in braille dots, with synthesized sound. | Playable. |
 | **Snake** | Eat, grow, and don't bite yourself. | Playable. |
 
@@ -41,6 +44,7 @@ Or run one game straight from the repository, for example `cargo run --release -
 |------|------|
 | Menu | Up and Down choose, Enter plays, Q quits |
 | Undermine | Arrows turn, climb and dive. W and S push ahead and back, A and D slide left and right, R and F slide up and down; the ship keeps its motion. Space fires, V switches cockpit and chase view, I inverts climb and dive, P pauses, minus and equals change the pixel size, F11 toggles full screen, Enter flies again after a crash, Esc quits |
+| Polybash | Player 1: W A S D move and circle, F punch, G kick, R strong punch, T strong kick, Left Shift guard. Player 2: arrows, K punch, L kick, O strong punch, P strong kick, Right Shift guard. A controller (stick, Square, Cross, Triangle, Circle, R1) is player 2 in a two player fight and another way to play player 1 otherwise. Any key gets you up off the floor. Tab pauses, Esc goes back |
 | Wiretank | Arrows or WASD drive and turn, Space fires, P pauses, R restarts, Q quits |
 | Snake | Arrows or WASD or HJKL steer, P pauses, R restarts, Q quits |
 
@@ -54,7 +58,7 @@ Or run one game straight from the repository, for example `cargo run --release -
   Elsewhere the games fall back to treating each key repeat as a short hold.
 - **Sound.** Through PipeWire: Undermine streams to `pw-cat`, Wiretank plays through
   `pw-play` (or `paplay` or `aplay`). Without them the games run silent.
-  `UNDERMINE_VOLUME=0.5` sets Undermine's volume.
+  `UNDERMINE_VOLUME=0.5` and `POLYBASH_VOLUME=0.5` set those games' volume.
 
 ## How it is put together
 

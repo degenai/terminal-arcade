@@ -7,6 +7,10 @@ name = "arcade"
 version = "0.1.0"
 
 [[package]]
+name = "polybash"
+version = "0.1.0"
+
+[[package]]
 name = "snake"
 version = "0.1.0"
 
