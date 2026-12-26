@@ -1,0 +1,2 @@
+Sand Reckoner
+Sand that computes as it settles: each grain takes its color from the three it lands on. Dig, pour, turn the floor. Opens in its own window.

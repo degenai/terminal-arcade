@@ -1,0 +1,5 @@
+[package]
+name = "sand-reckoner"
+version = "0.1.0"
+edition = "2024"
+description = "Sand that computes as it settles: every grain takes its color from the three it comes to rest on."

@@ -11,6 +11,10 @@ name = "polybash"
 version = "0.1.0"
 
 [[package]]
+name = "sand-reckoner"
+version = "0.1.0"
+
+[[package]]
 name = "snake"
 version = "0.1.0"
 
