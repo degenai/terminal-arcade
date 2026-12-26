@@ -15,8 +15,6 @@ pub mod button {
     pub const EAST: u16 = 0x131;
     pub const NORTH: u16 = 0x133;
     pub const WEST: u16 = 0x134;
-    pub const LEFT_SHOULDER: u16 = 0x136;
-    pub const RIGHT_SHOULDER: u16 = 0x137;
     pub const START: u16 = 0x13b;
 }
 

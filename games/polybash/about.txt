@@ -1,2 +1,2 @@
 Polybash
-A polygon fist fight where every blow is thrown by physics. One or two players. Opens in its own window.
+A polygon fight where every blow is thrown by physics. Three fighters, one or two players. Opens in its own window.
