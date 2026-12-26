@@ -203,7 +203,7 @@ fn draw_flight(frame: &mut Frame, game: &Game, options: &Options, palette: &Pale
         frame.write_centered(middle.saturating_sub(10 * big), "PAUSED", palette.named[palette::YELLOW + 8], big);
         let lines = [
             "ARROWS  TURN, CLIMB AND DIVE", "W / S  AHEAD AND BACK", "A / D  SLIDE LEFT AND RIGHT", "R / F  SLIDE UP AND DOWN",
-            "SPACE  FIRE", "V  COCKPIT OR CHASE VIEW", "I  INVERT CLIMB AND DIVE", "- / =  BIGGER OR FINER PIXELS", "F11  FULL SCREEN OR WINDOW",
+            "SPACE  FIRE", "V  COCKPIT OR CHASE VIEW", "I  INVERT CLIMB AND DIVE", "- / =  FINER OR BIGGER PIXELS", "F11  FULL SCREEN OR WINDOW",
             "P  FLY ON", "ESC  QUIT",
         ];
         for (i, text) in lines.iter().enumerate() {
@@ -367,9 +367,9 @@ fn main() {
                 key::P if game.ship.crashed.is_none() => options.paused = !options.paused,
                 key::ENTER if game.ship.crashed.is_some() => game = Game::new(),
                 key::F11 => window.set_fullscreen(!window.is_fullscreen()),
-                // Bigger pixels, or finer ones.
-                key::MINUS => scale = (scale + 1).min(12),
-                key::EQUAL => scale = scale.saturating_sub(1).max(1),
+                // Finer pixels, as shrinking the text did in a terminal, or bigger ones.
+                key::MINUS => scale = scale.saturating_sub(1).max(1),
+                key::EQUAL => scale = (scale + 1).min(12),
                 _ => {}
             }
         }
